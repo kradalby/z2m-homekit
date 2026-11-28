@@ -1,6 +1,5 @@
 {
   pkgs,
-  system,
   self,
 }:
 
@@ -12,7 +11,6 @@ pkgs.testers.nixosTest {
 
     services.z2m-homekit = {
       enable = true;
-      package = self.packages.${system}.default;
       devicesConfig = pkgs.writeText "devices.hujson" ''
         {
           "devices": [

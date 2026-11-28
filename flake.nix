@@ -1,79 +1,55 @@
 {
   description = "Zigbee2MQTT HomeKit Bridge - Control Zigbee devices via HomeKit";
 
-  # Inputs are tack pins (.tack/pins.toml); `tack update` moves them.
+  # Placeholders so plain flakes can `follows` them (manic-systems/tack#260);
+  # the real inputs are tack pins (.tack/pins.toml).
+  inputs = {
+    empty = {
+      url = "file+https://raw.githubusercontent.com/NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356/nixos/tests/empty-file";
+      flake = false;
+    };
+    nixpkgs.follows = "empty";
+    go.follows = "empty";
+    flake-utils.follows = "empty";
+  };
+
   outputs =
     { self, ... }@args:
     let
-      inputs = (import ./.tack) { overrides = args.tackOverrides or { }; };
+      inputs = (import ./.tack) {
+        overrides = args.tackOverrides or { };
+        flakeInputs = args;
+      };
       inherit (inputs) nixpkgs flake-utils;
       kn = inputs.kranix.lib;
+      callApp = pkgs: kn.callGoApp pkgs inputs.go ./package.nix { };
     in
     # eachDefaultSystem still lists x86_64-darwin, which nixpkgs 26.11 dropped:
     # evaluating any output for it throws.
     flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
       system:
       let
-        pkgs = import nixpkgs {
-          inherit system;
-          overlays = [
-            # Several Go tools in nixpkgs are still wired to the default
-            # (older) Go. They embed that toolchain, so with `go 1.27.0` in
-            # go.mod they try to fetch a newer one at run time -- which fails
-            # in the network-less formatting sandbox and in offline shells.
-            # Rebuild them against go_latest so everything speaks one Go.
-            #
-            # gotools needs both: nixpkgs wraps goimports with a `go` on PATH
-            # taken from a separate `go` argument, so overriding only
-            # buildGoModule leaves the wrapper pointing at the old toolchain
-            # and goimports tries to download go1.27.0 mid-format.
-            (_final: prev: {
-              gotools = prev.gotools.override {
-                buildGoModule = prev.buildGoLatestModule;
-                go = prev.go_latest;
-              };
-              gofumpt = prev.gofumpt.override { buildGoModule = prev.buildGoLatestModule; };
-              go-tools = prev.go-tools.override { buildGoModule = prev.buildGoLatestModule; };
-              delve = prev.delve.override { buildGoModule = prev.buildGoLatestModule; };
-            })
-          ];
-        };
-
-        version = self.shortRev or self.dirtyShortRev or "dev";
-
+        pkgs = nixpkgs.legacyPackages.${system};
+        z2m-homekit = callApp pkgs;
         common = {
-          inherit pkgs version;
+          inherit pkgs;
           root = ./.;
           pname = "z2m-homekit";
-          vendorHash = "sha256-DbIHM9G1fPW0RE6dUZ65NfvLIygLCiNHDAfdhvGc6BI=";
-          goPkg = pkgs.go_latest;
-          subPackages = [ "cmd/z2m-homekit" ];
+          inherit (z2m-homekit) vendorHash;
+          goSource = inputs.go;
           embedDirs = [ ./assets ];
-          ldflags = [
-            "-s"
-            "-w"
-            "-X github.com/kradalby/z2m-homekit.version=${version}"
-          ];
+          package = z2m-homekit;
         };
-
-        z2m-homekit = (kn.goBuild common).overrideAttrs (_: {
-          meta = {
-            description = "HomeKit bridge for Zigbee2MQTT devices";
-            homepage = "https://github.com/kradalby/z2m-homekit";
-            license = pkgs.lib.licenses.mit;
-            mainProgram = "z2m-homekit";
-          };
-        });
+        tools = kn.goDevTools common;
       in
       {
         packages.default = z2m-homekit;
-        packages.z2m-homekit = z2m-homekit;
 
         formatter = kn.formatter common;
 
         checks = {
-          build = kn.goBuild common;
-          gotest = kn.goTest common;
+          # Runs the unit tests too (package.nix keeps doCheck on).
+          build = z2m-homekit;
           gotest-race = kn.goTest (
             common
             // {
@@ -85,12 +61,12 @@
           formatting = kn.goFormat common;
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          module-test = import ./nix/test.nix { inherit pkgs system self; };
+          module-test = import ./nix/test.nix { inherit pkgs self; };
         };
 
         devShells.default = pkgs.mkShell {
-          buildInputs = with pkgs; [
-            go_latest
+          buildInputs = with tools; [
+            go
             golangci-lint
             gofumpt
             gopls
@@ -99,17 +75,17 @@
             delve
 
             # Nix tooling
-            nixfmt
+            pkgs.nixfmt
 
             # Pre-commit hooks
-            prek
-            prettier
+            pkgs.prek
+            pkgs.prettier
 
             # Useful utilities
-            git
+            pkgs.git
           ];
 
-          # Everything in this shell is already Go 1.27; never let the
+          # Everything in this shell is the pinned Go; never let the
           # toolchain switcher reach for the network.
           GOTOOLCHAIN = "local";
         };
@@ -124,9 +100,7 @@
       }
     )
     // {
-      nixosModules.default = import ./nix/module.nix;
-      overlays.default = final: _prev: {
-        z2m-homekit = self.packages.${final.system}.default;
-      };
+      nixosModules.default = import ./nix/module.nix { inherit callApp; };
+      overlays.default = final: _prev: { z2m-homekit = callApp final; };
     };
 }

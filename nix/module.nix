@@ -1,3 +1,5 @@
+# callApp comes from the flake, so the default builds on this system's pkgs.
+{ callApp }:
 {
   config,
   lib,
@@ -25,6 +27,8 @@ in
 
     package = mkOption {
       type = types.package;
+      default = callApp pkgs;
+      defaultText = literalMD "z2m-homekit from this flake, built with its pinned Go";
       description = "The z2m-homekit package to run.";
     };
 

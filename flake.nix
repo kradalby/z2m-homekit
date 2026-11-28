@@ -1,22 +1,14 @@
 {
   description = "Zigbee2MQTT HomeKit Bridge - Control Zigbee devices via HomeKit";
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
-    flake-checks.url = "github:kradalby/flake-checks";
-    flake-checks.inputs.nixpkgs.follows = "nixpkgs";
-    flake-checks.inputs.flake-utils.follows = "flake-utils";
-  };
-
+  # Inputs are tack pins (.tack/pins.toml); `tack update` moves them.
   outputs =
-    {
-      self,
-      nixpkgs,
-      flake-utils,
-      flake-checks,
-      ...
-    }:
+    { self, ... }@args:
+    let
+      inputs = (import ./.tack) { overrides = args.tackOverrides or { }; };
+      inherit (inputs) nixpkgs flake-utils;
+      kn = inputs.kranix.lib;
+    in
     # eachDefaultSystem still lists x86_64-darwin, which nixpkgs 26.11 dropped:
     # evaluating any output for it throws.
     flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
@@ -47,7 +39,6 @@
           ];
         };
 
-        fc = flake-checks.lib;
         version = self.shortRev or self.dirtyShortRev or "dev";
 
         common = {
@@ -65,7 +56,7 @@
           ];
         };
 
-        z2m-homekit = (fc.goBuild common).overrideAttrs (_: {
+        z2m-homekit = (kn.goBuild common).overrideAttrs (_: {
           meta = {
             description = "HomeKit bridge for Zigbee2MQTT devices";
             homepage = "https://github.com/kradalby/z2m-homekit";
@@ -78,20 +69,20 @@
         packages.default = z2m-homekit;
         packages.z2m-homekit = z2m-homekit;
 
-        formatter = fc.formatter common;
+        formatter = kn.formatter common;
 
         checks = {
-          build = fc.goBuild common;
-          gotest = fc.goTest common;
-          gotest-race = fc.goTest (
+          build = kn.goBuild common;
+          gotest = kn.goTest common;
+          gotest-race = kn.goTest (
             common
             // {
               goRace = true;
               name = "z2m-homekit-gotest-race";
             }
           );
-          golangci-lint = fc.goLint common;
-          formatting = fc.goFormat common;
+          golangci-lint = kn.goLint common;
+          formatting = kn.goFormat common;
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           module-test = import ./nix/test.nix { inherit pkgs system self; };

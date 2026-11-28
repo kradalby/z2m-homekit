@@ -36,5 +36,5 @@ repos:
         name: nix build checks
         entry: nix build -L .#checks.x86_64-linux.build
         language: system
-        files: ^(flake\.nix|flake\.lock|go\.mod|go\.sum)$
+        files: ^(flake\.nix|\.tack/.*|go\.mod|go\.sum)$
         pass_filenames: false

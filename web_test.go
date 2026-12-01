@@ -13,7 +13,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/kradalby/kra/golden"
 
 	"github.com/kradalby/z2m-homekit/devices"
 )
@@ -586,4 +589,39 @@ func TestCommandErrorsReachThePage(t *testing.T) {
 	if strings.Contains(page, `name="htmx-config"`) {
 		t.Error("page overrides htmx config; check it still swaps a 500")
 	}
+}
+
+// synctest fixes the clock that "last seen" text reads; UTC keeps the
+// rendered times independent of the host's zone.
+func TestPagesGolden(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := append(controlDevices(), climateSensors(1)...)
+		ws, dm := newTestWebServer(t, cfg...)
+		ws.hapPin = "00102003"
+		ws.qrCode = "QR"
+
+		at := time.Now().UTC().Add(-5 * time.Second)
+		update := func(id string, fill func(*devices.Reading)) {
+			var r devices.Reading
+			fill(&r)
+			if _, ok := dm.Update(id, r, at); !ok {
+				t.Fatalf("Update(%s) = false", id)
+			}
+		}
+		update("lamp", func(r *devices.Reading) {
+			r.On.Set(true)
+			r.Brightness.Set(200)
+		})
+		update("plug", func(r *devices.Reading) { r.On.Set(false) })
+		update(cfg[len(cfg)-1].ID, func(r *devices.Reading) { r.Temperature.Set(21.5) })
+
+		for name, h := range map[string]http.HandlerFunc{
+			"index":    ws.HandleIndex,
+			"eventbus": ws.HandleEventBusDebug,
+		} {
+			rec := httptest.NewRecorder()
+			h(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			golden.HTML(t, name, rec.Body.String())
+		}
+	})
 }

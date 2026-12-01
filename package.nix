@@ -9,6 +9,7 @@ buildGoModule (finalAttrs: {
       ./go.mod
       ./go.sum
       ./assets
+      ./testdata
       (lib.fileset.fileFilter (f: f.hasExt "go") ./.)
     ];
   };

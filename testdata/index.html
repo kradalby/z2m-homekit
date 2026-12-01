@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1" name="viewport">
+<title>z2m-homekit</title>
+<link href="/static/style.css?v=HASH" rel="stylesheet">
+<script src="/static/htmx-4.0.2.min.js?v=HASH">
+</script>
+<script src="/static/hx-sse-4.0.2.min.js?v=HASH">
+</script>
+</head>
+<body>
+<div>
+<h1>Zigbee2MQTT HomeKit Bridge</h1>
+<p>Managing 4 devices</p>
+<details class="homekit-banner">
+<summary>
+<span class="homekit-summary-title">HomeKit Pairing</span>
+<span class="homekit-summary-caption">Tap to reveal setup PIN &amp; QR code</span>
+</summary>
+<div class="homekit-banner-content">
+<div class="homekit-pin">
+<span class="homekit-pin-label">Setup PIN</span>
+<span class="homekit-pin-value">00102003</span>
+</div>
+<div class="qr-code-block">
+<pre class="qr-code">QR</pre>
+</div>
+<p class="homekit-instructions">Scan the QR code from the Home app or camera on your iPhone/iPad.</p>
+<p class="homekit-instructions">Home app -&gt; Add Accessory -&gt; More Options -&gt; Select "z2m-homekit Bridge".</p>
+<a class="homekit-link" href="/qrcode">Open standalone QR view</a>
+</div>
+</details>
+<div class="command-error" id="command-error" role="alert">
+</div>
+<div class="devices-grid" hx-sse:connect="/events">
+<div class="device-slot" id="device-dev00">
+<div class="device sensor" data-device-id="dev00">
+<div class="device-header">
+<div class="device-icon">🌡️</div>
+<div class="device-info">
+<div class="device-name">dev00</div>
+<div class="connection-status">
+<span class="connection-indicator connected" data-role="connection-indicator">
+</span>
+<span data-role="connection-text">Last seen 23:59:55</span>
+</div>
+</div>
+</div>
+<div class="sensor-values">
+<div class="sensor-value-item">
+<span class="sensor-label">Temperature:</span>
+<span class="sensor-value" data-role="temperature-value">21.5 °C</span>
+</div>
+</div>
+</div>
+</div>
+<div class="device-slot" id="device-fan">
+<div class="device off" data-device-id="fan">
+<div class="device-header">
+<div class="device-icon">🌀</div>
+<div class="device-info">
+<div class="device-name">Fan</div>
+<div class="device-status">
+<div data-role="status-label">Status: OFF</div>
+</div>
+<div class="connection-status">
+<span class="connection-indicator disconnected" data-role="connection-indicator">
+</span>
+<span data-role="connection-text">Never seen</span>
+</div>
+</div>
+</div>
+<form hx-post="/toggle/fan" hx-target="#command-error">
+<input data-role="action-input" name="action" type="hidden" value="on">
+<button class="on" data-role="toggle-button" type="submit">Turn On</button>
+</form>
+</div>
+</div>
+<div class="device-slot" id="device-lamp">
+<div class="device on" data-device-id="lamp">
+<div class="device-header">
+<div class="device-icon">💡</div>
+<div class="device-info">
+<div class="device-name">Lamp</div>
+<div class="device-status">
+<div data-role="status-label">Status: ON</div>
+</div>
+<div class="connection-status">
+<span class="connection-indicator connected" data-role="connection-indicator">
+</span>
+<span data-role="connection-text">Last seen 23:59:55</span>
+</div>
+</div>
+</div>
+<div class="light-controls">
+<div class="light-control-item brightness-slider-container">
+<span class="light-control-label">Brightness:</span>
+<span class="light-control-value" data-role="brightness-value">78%</span>
+<input class="brightness-slider" data-device-id="lamp" data-role="brightness-slider" hx-post="/brightness/lamp" hx-target="#command-error" hx-trigger="change" max="100" min="0" name="brightness" type="range" value="78">
+</div>
+</div>
+<form hx-post="/toggle/lamp" hx-target="#command-error">
+<input data-role="action-input" name="action" type="hidden" value="off">
+<button class="off" data-role="toggle-button" type="submit">Turn Off</button>
+</form>
+</div>
+</div>
+<div class="device-slot" id="device-plug">
+<div class="device off" data-device-id="plug">
+<div class="device-header">
+<div class="device-icon">🔌</div>
+<div class="device-info">
+<div class="device-name">Plug</div>
+<div class="device-status">
+<div data-role="status-label">Status: OFF</div>
+</div>
+<div class="connection-status">
+<span class="connection-indicator connected" data-role="connection-indicator">
+</span>
+<span data-role="connection-text">Last seen 23:59:55</span>
+</div>
+</div>
+</div>
+<form hx-post="/toggle/plug" hx-target="#command-error">
+<input data-role="action-input" name="action" type="hidden" value="on">
+<button class="on" data-role="toggle-button" type="submit">Turn On</button>
+</form>
+</div>
+</div>
+</div>
+<div class="events">
+<h2>Recent Events</h2>
+<div>
+</div>
+</div>
+</div>
+</body>
+</html>

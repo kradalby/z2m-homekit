@@ -19,7 +19,6 @@ import (
 	appconfig "github.com/kradalby/z2m-homekit/config"
 	"github.com/kradalby/z2m-homekit/devices"
 	"github.com/kradalby/z2m-homekit/events"
-	"github.com/kradalby/z2m-homekit/logging"
 	"github.com/kradalby/z2m-homekit/metrics"
 
 	mqtt "github.com/mochi-mqtt/server/v2"
@@ -60,10 +59,15 @@ func Main() {
 		os.Exit(1)
 	}
 
-	logger, err := logging.New(cfg.LogLevel, cfg.LogFormat)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to configure logger: %v\n", err)
-		os.Exit(1)
+	// Load validated both fields; this cannot fail.
+	var level slog.Level
+	_ = level.UnmarshalText([]byte(cfg.LogLevel))
+	opts := &slog.HandlerOptions{Level: level}
+	var logger *slog.Logger
+	if cfg.LogFormat == "console" {
+		logger = slog.New(slog.NewTextHandler(os.Stdout, opts))
+	} else {
+		logger = slog.New(slog.NewJSONHandler(os.Stdout, opts))
 	}
 	slog.SetDefault(logger)
 

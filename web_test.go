@@ -3,7 +3,6 @@ package z2mhomekit
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -70,9 +69,12 @@ func TestRecentEventsNewestFirstAndBounded(t *testing.T) {
 	}
 }
 
+// sseEvent is one card from the stream: the slot it targets and the card.
 type sseEvent struct {
 	name, data string
 }
+
+var partialRE = regexp.MustCompile(`(?s)^<hx-partial hx-target="#([^"]+)">(.*)</hx-partial>$`)
 
 func newTestWebServer(t *testing.T, cfg ...devices.Device) (*WebServer, *devices.Manager) {
 	t.Helper()
@@ -117,14 +119,18 @@ func connectSSE(t *testing.T, ws *WebServer) <-chan sseEvent {
 			line := sc.Text()
 			switch {
 			case line == "":
+				m := partialRE.FindStringSubmatch(ev.data)
+				if m == nil {
+					t.Errorf("SSE data is not one partial: %q", ev.data)
+					return
+				}
+				ev = sseEvent{name: m[1], data: m[2]}
 				select {
 				case out <- ev:
 				case <-ctx.Done():
 					return
 				}
 				ev = sseEvent{}
-			case strings.HasPrefix(line, "event: "):
-				ev.name = strings.TrimPrefix(line, "event: ")
 			case strings.HasPrefix(line, "data: "):
 				ev.data += strings.TrimPrefix(line, "data: ")
 			}
@@ -201,8 +207,8 @@ func TestSSEReplaysEveryDevice(t *testing.T) {
 	got.await(t, events, "all devices", func(c cards) bool { return len(c) == len(cfg) })
 
 	for i, d := range cfg {
-		if !showsTemp(got[sseEventName(d.ID)], float64(i)) {
-			t.Errorf("%s card = %s, want %.1f °C", d.ID, got[sseEventName(d.ID)], float64(i))
+		if !showsTemp(got[slotID(d.ID)], float64(i)) {
+			t.Errorf("%s card = %s, want %.1f °C", d.ID, got[slotID(d.ID)], float64(i))
 		}
 	}
 	expectQuiet(t, events)
@@ -232,7 +238,7 @@ func TestSSEBurstEndsOnLatestState(t *testing.T) {
 
 	got.await(t, events, "latest state everywhere", func(c cards) bool {
 		for id, temp := range final {
-			if !showsTemp(c[sseEventName(id)], temp) {
+			if !showsTemp(c[slotID(id)], temp) {
 				return false
 			}
 		}
@@ -267,7 +273,7 @@ func TestSSEConnectDuringUpdatesEndsOnLatest(t *testing.T) {
 	for _, events := range streams {
 		got := cards{}
 		got.await(t, events, "final temperature", func(c cards) bool {
-			return showsTemp(c[sseEventName(id)], updates-1)
+			return showsTemp(c[slotID(id)], updates-1)
 		})
 		expectQuiet(t, events)
 	}
@@ -305,7 +311,7 @@ func TestSSESkipsDevicesHiddenFromWeb(t *testing.T) {
 	events := connectSSE(t, ws)
 	got := cards{}
 	got.await(t, events, "visible card", func(c cards) bool { return len(c) == 1 })
-	if _, ok := got[sseEventName(cfg[1].ID)]; ok {
+	if _, ok := got[slotID(cfg[1].ID)]; ok {
 		t.Error("hidden device streamed")
 	}
 	expectQuiet(t, events)
@@ -341,7 +347,7 @@ func TestSSEConnectionStatusAgesWithoutReports(t *testing.T) {
 	got := cards{}
 	indicator := func(state string) func(cards) bool {
 		return func(c cards) bool {
-			return strings.Contains(c[sseEventName(id)], `class="connection-indicator `+state+`"`)
+			return strings.Contains(c[slotID(id)], `class="connection-indicator `+state+`"`)
 		}
 	}
 
@@ -351,7 +357,7 @@ func TestSSEConnectionStatusAgesWithoutReports(t *testing.T) {
 	advance(30 * time.Second)
 	got.await(t, events, "disconnected", indicator("disconnected"))
 
-	if card := got[sseEventName(id)]; !strings.Contains(card, "Last seen 03:04:05") {
+	if card := got[slotID(id)]; !strings.Contains(card, "Last seen 03:04:05") {
 		t.Errorf("card = %s, want absolute last-seen time", card)
 	}
 
@@ -380,7 +386,7 @@ func TestPageLoadsOnlyLocalScripts(t *testing.T) {
 		}
 
 		rec := httptest.NewRecorder()
-		ws.HandleAssets(rec, httptest.NewRequest(http.MethodGet, src, nil))
+		ws.static.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, src, nil))
 		if ct := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || !strings.Contains(ct, "javascript") || rec.Body.Len() == 0 {
 			t.Errorf("GET %s = %d %q, %d bytes; want non-empty javascript", src, rec.Code, ct, rec.Body.Len())
 		}
@@ -389,7 +395,7 @@ func TestPageLoadsOnlyLocalScripts(t *testing.T) {
 
 var (
 	startTagRE = regexp.MustCompile(`<[a-zA-Z][^>]*>`)
-	attrRE     = regexp.MustCompile(`([\w-]+)="([^"]*)"`)
+	attrRE     = regexp.MustCompile(`([\w:-]+)="([^"]*)"`)
 )
 
 // startTags returns the attributes of every start tag in s.
@@ -438,31 +444,38 @@ func pageAndCards(t *testing.T, cfg []devices.Device) (*WebServer, string, cards
 	return ws, rec.Body.String(), got
 }
 
-// htmx registers an sse-swap listener only when it processes the element, a
-// settle delay after swapping it in, so replacing a listening element drops
-// the events that arrive in between. Listeners must sit on slots that SSE
-// fills rather than replaces.
-func TestSwapsKeepSSEListeners(t *testing.T) {
+// The stream lives on one element; a partial that replaced it, or an element
+// around it, would close the stream. Partials must fill device slots only.
+func TestSSEFillsSlotsOnly(t *testing.T) {
 	cfg := controlDevices()
 	_, page, got := pageAndCards(t, cfg)
 
-	slots := 0
+	slots, streams := map[string]bool{}, 0
 	for _, a := range startTags(page) {
-		if ev, ok := a["sse-swap"]; ok {
-			slots++
-			if a["hx-swap"] != "innerHTML" || a["id"] != ev {
-				t.Errorf("listener %v: want id %q and hx-swap innerHTML", a, ev)
+		if a["class"] == "device-slot" {
+			slots[a["id"]] = true
+		}
+		if _, ok := a["hx-sse:connect"]; ok {
+			streams++
+			if a["class"] == "device-slot" {
+				t.Errorf("stream on a slot: %v", a)
 			}
 		}
 	}
-	if slots != len(cfg) {
-		t.Fatalf("page has %d listener slots, want %d", slots, len(cfg))
+	if streams != 1 {
+		t.Fatalf("page opens %d streams, want 1", streams)
+	}
+	if len(slots) != len(cfg) {
+		t.Fatalf("page has %d slots, want %d", len(slots), len(cfg))
 	}
 
-	for name, card := range got {
+	for slot, card := range got {
+		if !slots[slot] {
+			t.Errorf("partial targets %q, not a slot on the page", slot)
+		}
 		for _, a := range startTags(card) {
-			if _, ok := a["sse-swap"]; ok {
-				t.Errorf("%s: swapped-in card carries a listener: %v", name, a)
+			if _, ok := a["hx-sse:connect"]; ok {
+				t.Errorf("%s: card opens a stream: %v", slot, a)
 			}
 		}
 	}
@@ -481,8 +494,8 @@ func TestControlsNeverSwapCards(t *testing.T) {
 		if id, ok := a["id"]; ok {
 			onPage[id] = true
 		}
-		if _, ok := a["sse-swap"]; ok {
-			inCards[a["id"]] = true // the slot around a card
+		if a["class"] == "device-slot" {
+			inCards[a["id"]] = true
 		}
 	}
 	for _, card := range got {
@@ -569,28 +582,8 @@ func TestCommandErrorsReachThePage(t *testing.T) {
 		}
 	}
 
-	// htmx drops error bodies unless configured to swap them.
-	m := regexp.MustCompile(`<meta content='([^']*)' name="htmx-config"`).FindStringSubmatch(page)
-	if m == nil {
-		t.Fatal("page has no htmx-config")
-	}
-	var cfg struct {
-		ResponseHandling []struct {
-			Code string
-			Swap bool
-		}
-	}
-	if err := json.Unmarshal([]byte(m[1]), &cfg); err != nil {
-		t.Fatalf("htmx-config: %v", err)
-	}
-	swaps := false
-	for _, rule := range cfg.ResponseHandling {
-		if regexp.MustCompile("^" + rule.Code + "$").MatchString("500") {
-			swaps = rule.Swap
-			break
-		}
-	}
-	if !swaps {
-		t.Errorf("htmx-config %s does not swap a 500", m[1])
+	// htmx 4 swaps error bodies unless config adds them to noSwap.
+	if strings.Contains(page, `name="htmx-config"`) {
+		t.Error("page overrides htmx config; check it still swaps a 500")
 	}
 }

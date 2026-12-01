@@ -19,6 +19,8 @@ import (
 
 	"github.com/chasefleming/elem-go"
 	"github.com/chasefleming/elem-go/attrs"
+	"github.com/kradalby/kra/assets"
+	"github.com/kradalby/kra/htmx"
 	"github.com/kradalby/kra/web"
 	"tailscale.com/util/eventbus"
 
@@ -26,19 +28,15 @@ import (
 	"github.com/kradalby/z2m-homekit/events"
 )
 
-//go:embed assets/style.css
-var cssContent string
-
 // Scripts ship in the binary so live updates work on a LAN without internet.
 //
-//go:embed assets/vendor
-var vendorFS embed.FS
+//go:embed assets
+var assetFS embed.FS
 
-var vendorServer = http.FileServerFS(vendorFS)
-
-// htmx drops 4xx/5xx bodies by default; swapping them lets a failed command
-// show its error. The other rules restate the defaults.
-const htmxConfig = `'{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true}]}'`
+const (
+	htmxJS = "htmx-4.0.2.min.js"
+	sseJS  = "hx-sse-4.0.2.min.js"
+)
 
 // commandErrorID is where controls put a failed command's error. Cards are
 // never a target: SSE alone updates them, so no command response can land
@@ -71,6 +69,7 @@ type WebServer struct {
 	hapPin           string
 	qrCode           string
 	hapManager       *HAPManager
+	static           *assets.Set
 	ctx              context.Context
 
 	now     func() time.Time
@@ -82,6 +81,11 @@ func NewWebServer(logger *slog.Logger, deviceProvider deviceStateProvider, contr
 	client, err := bus.Client(events.ClientWeb)
 	if err != nil {
 		panic(fmt.Sprintf("failed to create web client: %v", err))
+	}
+
+	static, err := assets.New(assetFS, assets.Config{Prefix: "/static/", Roots: []string{"assets"}})
+	if err != nil {
+		panic(fmt.Sprintf("failed to load assets: %v", err))
 	}
 
 	return &WebServer{
@@ -97,6 +101,7 @@ func NewWebServer(logger *slog.Logger, deviceProvider deviceStateProvider, contr
 		hapPin:           hapPin,
 		qrCode:           qrCode,
 		hapManager:       hapManager,
+		static:           static,
 		ctx:              context.Background(),
 		now:              time.Now,
 		refresh:          5 * time.Second,
@@ -203,10 +208,9 @@ func (ws *WebServer) renderPage(title string, content elem.Node) string {
 			elem.Meta(attrs.Props{attrs.Charset: "utf-8"}),
 			elem.Meta(attrs.Props{attrs.Name: "viewport", attrs.Content: "width=device-width, initial-scale=1"}),
 			elem.Title(attrs.Props{}, elem.Text(title)),
-			elem.Meta(attrs.Props{attrs.Name: "htmx-config", attrs.Content: htmxConfig}),
-			elem.Script(attrs.Props{attrs.Src: "/assets/vendor/htmx.min.js"}),
-			elem.Script(attrs.Props{attrs.Src: "/assets/vendor/htmx-ext-sse.js"}),
-			elem.Style(attrs.Props{}, elem.Text(cssContent)),
+			elem.Link(attrs.Props{attrs.Rel: "stylesheet", attrs.Href: ws.static.URL("style.css")}),
+			elem.Script(attrs.Props{attrs.Src: ws.static.URL(htmxJS)}),
+			elem.Script(attrs.Props{attrs.Src: ws.static.URL(sseJS)}),
 		),
 		elem.Body(attrs.Props{}, content),
 	)
@@ -257,20 +261,9 @@ func (ws *WebServer) renderDeviceCard(deviceID string, info devices.Device, stat
 	)
 }
 
-// renderDeviceSlot wraps a card in the element that listens for its SSE
-// event. htmx registers that listener only when it processes the element, a
-// settle delay after swapping it in, so replacing the element would drop
-// events arriving in between; SSE fills the slot instead.
+// renderDeviceSlot wraps a card in the element SSE swaps it into.
 func renderDeviceSlot(deviceID string, card elem.Node) elem.Node {
-	return elem.Div(
-		attrs.Props{
-			attrs.ID:    slotID(deviceID),
-			attrs.Class: "device-slot",
-			"sse-swap":  sseEventName(deviceID),
-			"hx-swap":   "innerHTML",
-		},
-		card,
-	)
+	return elem.Div(attrs.Props{attrs.ID: slotID(deviceID), attrs.Class: "device-slot"}, card)
 }
 
 func slotID(deviceID string) string {
@@ -544,11 +537,7 @@ func (ws *WebServer) renderFan(deviceID string, info devices.Device, state devic
 	}
 
 	cardChildren = append(cardChildren, elem.Form(
-		attrs.Props{
-			"hx-post":   "/toggle/" + deviceID,
-			"hx-target": "#" + commandErrorID,
-			"hx-swap":   "innerHTML",
-		},
+		htmx.HX{Post: "/toggle/" + deviceID, Target: "#" + commandErrorID}.Apply(nil),
 		elem.Input(attrs.Props{attrs.Type: "hidden", attrs.Name: "action", attrs.Value: buttonAction, "data-role": "action-input"}),
 		elem.Button(
 			attrs.Props{attrs.Type: "submit", attrs.Class: buttonClass, "data-role": "toggle-button"},
@@ -597,7 +586,7 @@ func (ws *WebServer) renderLightbulb(deviceID string, info devices.Device, state
 				elem.Span(attrs.Props{attrs.Class: "light-control-value", "data-role": "brightness-value"},
 					elem.Text(fmt.Sprintf("%d%%", brightnessHAP)),
 				),
-				elem.Input(attrs.Props{
+				elem.Input(htmx.HX{Post: "/brightness/" + deviceID, Trigger: "change", Target: "#" + commandErrorID}.Apply(attrs.Props{
 					attrs.Type:       "range",
 					attrs.Class:      "brightness-slider",
 					attrs.Min:        "0",
@@ -606,12 +595,7 @@ func (ws *WebServer) renderLightbulb(deviceID string, info devices.Device, state
 					attrs.Name:       "brightness",
 					"data-device-id": deviceID,
 					"data-role":      "brightness-slider",
-					"hx-post":        "/brightness/" + deviceID,
-					"hx-trigger":     "change",
-					"hx-target":      "#" + commandErrorID,
-					"hx-swap":        "innerHTML",
-					"hx-include":     "this",
-				}),
+				})),
 			),
 		)
 	}
@@ -655,11 +639,7 @@ func (ws *WebServer) renderLightbulb(deviceID string, info devices.Device, state
 
 	// Add toggle button
 	cardChildren = append(cardChildren, elem.Form(
-		attrs.Props{
-			"hx-post":   "/toggle/" + deviceID,
-			"hx-target": "#" + commandErrorID,
-			"hx-swap":   "innerHTML",
-		},
+		htmx.HX{Post: "/toggle/" + deviceID, Target: "#" + commandErrorID}.Apply(nil),
 		elem.Input(attrs.Props{attrs.Type: "hidden", attrs.Name: "action", attrs.Value: buttonAction, "data-role": "action-input"}),
 		elem.Button(
 			attrs.Props{attrs.Type: "submit", attrs.Class: buttonClass, "data-role": "toggle-button"},
@@ -702,11 +682,7 @@ func (ws *WebServer) renderOutlet(deviceID string, info devices.Device, state de
 	)
 
 	cardChildren = append(cardChildren, elem.Form(
-		attrs.Props{
-			"hx-post":   "/toggle/" + deviceID,
-			"hx-target": "#" + commandErrorID,
-			"hx-swap":   "innerHTML",
-		},
+		htmx.HX{Post: "/toggle/" + deviceID, Target: "#" + commandErrorID}.Apply(nil),
 		elem.Input(attrs.Props{attrs.Type: "hidden", attrs.Name: "action", attrs.Value: buttonAction, "data-role": "action-input"}),
 		elem.Button(
 			attrs.Props{attrs.Type: "submit", attrs.Class: buttonClass, "data-role": "toggle-button"},
@@ -747,11 +723,6 @@ func connectionStatus(lastSeen, now time.Time) (indicator, text string) {
 	default:
 		return "disconnected", text
 	}
-}
-
-// HandleAssets serves the vendored scripts under /assets/vendor/.
-func (ws *WebServer) HandleAssets(w http.ResponseWriter, r *http.Request) {
-	vendorServer.ServeHTTP(w, r)
 }
 
 // HandleIndex renders the main dashboard
@@ -820,7 +791,7 @@ func (ws *WebServer) HandleIndex(w http.ResponseWriter, r *http.Request) {
 		elem.P(attrs.Props{}, elem.Text(fmt.Sprintf("Managing %d devices", snapshot.Len()))),
 		homekitSection,
 		elem.Div(attrs.Props{attrs.ID: commandErrorID, attrs.Class: "command-error", attrs.Role: "alert"}),
-		elem.Div(attrs.Props{attrs.Class: "devices-grid", "hx-ext": "sse", "sse-connect": "/events"}, deviceElements...),
+		elem.Div(attrs.Props{attrs.Class: "devices-grid", "hx-sse:connect": "/events"}, deviceElements...),
 		elem.Div(attrs.Props{attrs.Class: "events"},
 			elem.H2(attrs.Props{}, elem.Text("Recent Events")),
 			elem.Div(attrs.Props{}, eventElements...),
@@ -911,7 +882,7 @@ func (ws *WebServer) HandleBrightness(w http.ResponseWriter, r *http.Request) {
 // commandDone answers an accepted command. htmx gets no content: SSE delivers
 // the resulting card once the device reports.
 func commandDone(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("HX-Request") == "true" {
+	if htmx.IsRequest(r) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -1031,7 +1002,7 @@ func (ws *WebServer) HandleSSE(w http.ResponseWriter, r *http.Request) {
 			if sent[ds.Device.ID] == card {
 				continue
 			}
-			if err := writeSSE(w, sseEventName(ds.Device.ID), card); err != nil {
+			if err := writeSSE(w, ssePartial(ds.Device.ID, card)); err != nil {
 				return
 			}
 			sent[ds.Device.ID] = card
@@ -1049,15 +1020,16 @@ func (ws *WebServer) HandleSSE(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func sseEventName(deviceID string) string {
-	return "device-" + deviceID
+// ssePartial swaps card into its slot. Named SSE events only trigger DOM
+// events in htmx 4; unnamed ones swap, and a partial picks its own target.
+func ssePartial(deviceID, card string) string {
+	return `<hx-partial hx-target="#` + slotID(deviceID) + `">` + card + `</hx-partial>`
 }
 
-// writeSSE frames data as one server-sent event; every line of a multi-line
-// payload needs its own data: prefix.
-func writeSSE(w io.Writer, event, data string) error {
+// writeSSE frames data as one unnamed server-sent event; every line of a
+// multi-line payload needs its own data: prefix.
+func writeSSE(w io.Writer, data string) error {
 	var b strings.Builder
-	b.WriteString("event: " + event + "\n")
 	for line := range strings.SplitSeq(data, "\n") {
 		b.WriteString("data: " + line + "\n")
 	}

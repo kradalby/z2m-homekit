@@ -272,8 +272,8 @@ func TestConcurrentUpdatesAreNotLost(t *testing.T) {
 // may alias it.
 func TestSnapshotReadersCannotMutate(t *testing.T) {
 	st := reflect.TypeFor[Snapshot]()
-	for i := range st.NumField() {
-		if f := st.Field(i); f.IsExported() {
+	for f := range st.Fields() {
+		if f.IsExported() {
 			t.Errorf("Snapshot.%s is exported; a reader could mutate the shared snapshot", f.Name)
 		}
 	}
@@ -313,8 +313,7 @@ func assertPlainValue(t *testing.T, path string, typ reflect.Type) {
 	}
 	switch typ.Kind() {
 	case reflect.Struct:
-		for i := range typ.NumField() {
-			f := typ.Field(i)
+		for f := range typ.Fields() {
 			assertPlainValue(t, path+"."+f.Name, f.Type)
 		}
 	case reflect.Array:

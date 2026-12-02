@@ -21,6 +21,8 @@ import (
 	"github.com/chasefleming/elem-go/attrs"
 	"github.com/kradalby/kra/assets"
 	"github.com/kradalby/kra/htmx"
+	"github.com/kradalby/kra/htmxjs"
+	"github.com/kradalby/kra/htmxsse"
 	"github.com/kradalby/kra/web"
 	"tailscale.com/util/eventbus"
 
@@ -28,15 +30,8 @@ import (
 	"github.com/kradalby/z2m-homekit/events"
 )
 
-// Scripts ship in the binary so live updates work on a LAN without internet.
-//
 //go:embed assets
 var assetFS embed.FS
-
-const (
-	htmxJS = "htmx-4.0.2.min.js"
-	sseJS  = "hx-sse-4.0.2.min.js"
-)
 
 // commandErrorID is where controls put a failed command's error. Cards are
 // never a target: SSE alone updates them, so no command response can land
@@ -209,8 +204,8 @@ func (ws *WebServer) renderPage(title string, content elem.Node) string {
 			elem.Meta(attrs.Props{attrs.Name: "viewport", attrs.Content: "width=device-width, initial-scale=1"}),
 			elem.Title(attrs.Props{}, elem.Text(title)),
 			elem.Link(attrs.Props{attrs.Rel: "stylesheet", attrs.Href: ws.static.URL("style.css")}),
-			elem.Script(attrs.Props{attrs.Src: ws.static.URL(htmxJS)}),
-			elem.Script(attrs.Props{attrs.Src: ws.static.URL(sseJS)}),
+			htmxjs.Script(),
+			htmxsse.Script(),
 		),
 		elem.Body(attrs.Props{}, content),
 	)
@@ -723,6 +718,20 @@ func connectionStatus(lastSeen, now time.Time) (indicator, text string) {
 	default:
 		return "disconnected", text
 	}
+}
+
+// RegisterRoutes mounts every page and the scripts they load on mux.
+func (ws *WebServer) RegisterRoutes(mux interface{ Handle(string, http.Handler) }) {
+	mux.Handle("/", http.HandlerFunc(ws.HandleIndex))
+	mux.Handle("/toggle/", http.HandlerFunc(ws.HandleToggle))
+	mux.Handle("/brightness/", http.HandlerFunc(ws.HandleBrightness))
+	mux.Handle("/events", http.HandlerFunc(ws.HandleSSE))
+	mux.Handle("GET /static/", ws.static.Handler())
+	mux.Handle("GET "+htmxjs.Prefix, htmxjs.Handler())
+	mux.Handle("GET "+htmxsse.Prefix, htmxsse.Handler())
+	mux.Handle("/health", http.HandlerFunc(ws.HandleHealth))
+	mux.Handle("/qrcode", http.HandlerFunc(ws.HandleQRCode))
+	mux.Handle("/debug/eventbus", http.HandlerFunc(ws.HandleEventBusDebug))
 }
 
 // HandleIndex renders the main dashboard

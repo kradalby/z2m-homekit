@@ -9,5 +9,3 @@ go.sum linguist-generated
 .tack/pins.lock.json linguist-generated
 flake.lock linguist-generated
 go.sum linguist-generated
-# Vendored: upstream htmx, not reviewed here.
-assets/*-4.*.min.js linguist-vendored

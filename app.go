@@ -7,7 +7,6 @@ import (
 	"log"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -329,14 +328,7 @@ func Main() {
 	webServer.Start(ctx)
 	defer webServer.Close()
 
-	kraWeb.Handle("/", http.HandlerFunc(webServer.HandleIndex))
-	kraWeb.Handle("/toggle/", http.HandlerFunc(webServer.HandleToggle))
-	kraWeb.Handle("/brightness/", http.HandlerFunc(webServer.HandleBrightness))
-	kraWeb.Handle("/events", http.HandlerFunc(webServer.HandleSSE))
-	kraWeb.Handle("GET /static/", webServer.static.Handler())
-	kraWeb.Handle("/health", http.HandlerFunc(webServer.HandleHealth))
-	kraWeb.Handle("/qrcode", http.HandlerFunc(webServer.HandleQRCode))
-	kraWeb.Handle("/debug/eventbus", http.HandlerFunc(webServer.HandleEventBusDebug))
+	webServer.RegisterRoutes(kraWeb)
 	// Note: /metrics is provided by kraweb internally
 
 	// Setup debug handlers

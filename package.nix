@@ -13,7 +13,7 @@ buildGoModule (finalAttrs: {
       (lib.fileset.fileFilter (f: f.hasExt "go") ./.)
     ];
   };
-  vendorHash = "sha256-hQuFHeA8ZuHRO54ZFs+tQa9ewZz884ZuFmMtw/zMjSY=";
+  vendorHash = "sha256-+D22/r87bWiLFT+Q6pbmmX12/sCgeAjeT2WWSoGFKuQ=";
   ldflags = [
     "-s"
     "-w"

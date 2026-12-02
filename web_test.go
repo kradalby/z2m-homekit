@@ -377,6 +377,9 @@ func TestPageLoadsOnlyLocalScripts(t *testing.T) {
 	rec := httptest.NewRecorder()
 	ws.HandleIndex(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 
+	mux := http.NewServeMux()
+	ws.RegisterRoutes(mux)
+
 	srcs := regexp.MustCompile(`<script[^>]*\ssrc="([^"]*)"`).FindAllStringSubmatch(rec.Body.String(), -1)
 	if len(srcs) == 0 {
 		t.Fatal("page loads no scripts")
@@ -389,7 +392,7 @@ func TestPageLoadsOnlyLocalScripts(t *testing.T) {
 		}
 
 		rec := httptest.NewRecorder()
-		ws.static.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, src, nil))
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, src, nil))
 		if ct := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || !strings.Contains(ct, "javascript") || rec.Body.Len() == 0 {
 			t.Errorf("GET %s = %d %q, %d bytes; want non-empty javascript", src, rec.Code, ct, rec.Body.Len())
 		}

@@ -22,7 +22,7 @@ buildGoModule (finalAttrs: {
   meta = {
     description = "HomeKit bridge for Zigbee2MQTT devices";
     homepage = "https://github.com/kradalby/z2m-homekit";
-    license = lib.licenses.mit;
+    license = lib.licenses.eupl12;
     mainProgram = "z2m-homekit";
   };
 })

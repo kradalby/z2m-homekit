@@ -32,9 +32,9 @@ pkgs.testers.nixosTest {
         }
       '';
       hap.pin = "00102003";
-      ports.hap = 51826;
-      ports.web = 8081;
-      ports.mqtt = 1883;
+      hapAddr = "0.0.0.0:51826";
+      webAddr = "[::]:8081";
+      mqttAddr = ":1883";
     };
   };
 

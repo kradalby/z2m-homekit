@@ -274,15 +274,9 @@ Based on current homebridge.nix configuration:
 |----------|---------|-------------|
 | `Z2M_HOMEKIT_HAP_PIN` | `00102003` | HomeKit pairing PIN (8 digits) |
 | `Z2M_HOMEKIT_HAP_STORAGE_PATH` | `./data/hap` | HAP persistent storage |
-| `Z2M_HOMEKIT_HAP_ADDR` | - | Override HAP address (e.g., "0.0.0.0:51826") |
-| `Z2M_HOMEKIT_HAP_BIND_ADDRESS` | `0.0.0.0` | HAP bind address |
-| `Z2M_HOMEKIT_HAP_PORT` | `51826` | HAP port |
-| `Z2M_HOMEKIT_WEB_ADDR` | - | Override web address |
-| `Z2M_HOMEKIT_WEB_BIND_ADDRESS` | `0.0.0.0` | Web bind address |
-| `Z2M_HOMEKIT_WEB_PORT` | `8081` | Web UI port |
-| `Z2M_HOMEKIT_MQTT_ADDR` | - | Override MQTT address |
-| `Z2M_HOMEKIT_MQTT_BIND_ADDRESS` | `0.0.0.0` | MQTT bind address |
-| `Z2M_HOMEKIT_MQTT_PORT` | `1883` | MQTT broker port |
+| `Z2M_HOMEKIT_HAP_ADDR` | `0.0.0.0:51826` | HAP listen address |
+| `Z2M_HOMEKIT_WEB_ADDR` | `0.0.0.0:8081` | Web UI listen address |
+| `Z2M_HOMEKIT_MQTT_ADDR` | `0.0.0.0:1883` | MQTT broker listen address |
 | `Z2M_HOMEKIT_BRIDGE_NAME` | `z2m-homekit` | HomeKit bridge name |
 | `Z2M_HOMEKIT_TS_HOSTNAME` | `z2m-homekit` | Tailscale hostname |
 | `Z2M_HOMEKIT_TS_AUTHKEY` | - | Tailscale auth key (enables tsnet) |
@@ -493,44 +487,22 @@ type Config struct {
       description = "Group under which the service runs.";
     };
 
-    ports = {
-      hap = mkOption {
-        type = types.port;
-        default = 51826;
-        description = "Port for the HomeKit Accessory Protocol (HAP) server.";
-      };
-
-      web = mkOption {
-        type = types.port;
-        default = 8081;
-        description = "Port for the web interface.";
-      };
-
-      mqtt = mkOption {
-        type = types.port;
-        default = 1883;
-        description = "Port for the embedded MQTT broker.";
-      };
+    hapAddr = mkOption {
+      type = types.str;
+      default = "0.0.0.0:51826";
+      description = "Listen address (host:port) for the HomeKit Accessory Protocol (HAP) server.";
     };
 
-    bindAddresses = {
-      hap = mkOption {
-        type = types.str;
-        default = "0.0.0.0";
-        description = "Address to bind the HAP listener to.";
-      };
+    webAddr = mkOption {
+      type = types.str;
+      default = "0.0.0.0:8081";
+      description = "Listen address (host:port) for the web interface.";
+    };
 
-      web = mkOption {
-        type = types.str;
-        default = "0.0.0.0";
-        description = "Address to bind the web interface to.";
-      };
-
-      mqtt = mkOption {
-        type = types.str;
-        default = "0.0.0.0";
-        description = "Address to bind the embedded MQTT broker to.";
-      };
+    mqttAddr = mkOption {
+      type = types.str;
+      default = "0.0.0.0:1883";
+      description = "Listen address (host:port) for the embedded MQTT broker.";
     };
 
     dataDir = mkOption {
@@ -654,8 +626,8 @@ type Config struct {
   # Tailscale service exposure
   services.tailscale.services."svc:z2m-homekit-ldn" = {
     endpoints = {
-      "tcp:80" = "http://127.0.0.1:${toString config.services.z2m-homekit.ports.web}";
-      "tcp:443" = "http://127.0.0.1:${toString config.services.z2m-homekit.ports.web}";
+      "tcp:80" = "http://127.0.0.1:8081";
+      "tcp:443" = "http://127.0.0.1:8081";
     };
   };
 }
@@ -1348,7 +1320,7 @@ func TestConfig_Load(t *testing.T) {
         },
         {
             name: "invalid port",
-            env:  map[string]string{"Z2M_HOMEKIT_HAP_PORT": "99999"},
+            env:  map[string]string{"Z2M_HOMEKIT_HAP_ADDR": "0.0.0.0:99999"},
             wantErr: true,
         },
         {
@@ -1992,9 +1964,9 @@ pkgs.nixosTest {
         }
       '';
       hap.pin = "00102003";
-      ports.hap = 51826;
-      ports.web = 8081;
-      ports.mqtt = 1883;
+      hapAddr = "0.0.0.0:51826";
+      webAddr = "[::]:8081";
+      mqttAddr = ":1883";
     };
   };
 
@@ -2496,9 +2468,7 @@ type Config struct {
     // HAP listener
     HAPPin         string `env:"Z2M_HOMEKIT_HAP_PIN,default=00102003"`
     HAPStoragePath string `env:"Z2M_HOMEKIT_HAP_STORAGE_PATH,default=./data/hap"`
-    HAPAddr        string `env:"Z2M_HOMEKIT_HAP_ADDR"`
-    HAPBindAddress string `env:"Z2M_HOMEKIT_HAP_BIND_ADDRESS,default=0.0.0.0"`
-    HAPPort        int    `env:"Z2M_HOMEKIT_HAP_PORT,default=51826"`
+    HAPAddr        string `env:"Z2M_HOMEKIT_HAP_ADDR,default=0.0.0.0:51826"`
 
     // ... other fields
 

@@ -10,14 +10,8 @@ func clearEnvVars() {
 		"Z2M_HOMEKIT_HAP_PIN",
 		"Z2M_HOMEKIT_HAP_STORAGE_PATH",
 		"Z2M_HOMEKIT_HAP_ADDR",
-		"Z2M_HOMEKIT_HAP_BIND_ADDRESS",
-		"Z2M_HOMEKIT_HAP_PORT",
 		"Z2M_HOMEKIT_WEB_ADDR",
-		"Z2M_HOMEKIT_WEB_BIND_ADDRESS",
-		"Z2M_HOMEKIT_WEB_PORT",
 		"Z2M_HOMEKIT_MQTT_ADDR",
-		"Z2M_HOMEKIT_MQTT_BIND_ADDRESS",
-		"Z2M_HOMEKIT_MQTT_PORT",
 		"Z2M_HOMEKIT_DEVICES_CONFIG",
 		"Z2M_HOMEKIT_LOG_LEVEL",
 		"Z2M_HOMEKIT_LOG_FORMAT",
@@ -52,15 +46,6 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.LogFormat != "json" {
 		t.Errorf("default LogFormat = %q, want %q", cfg.LogFormat, "json")
 	}
-	if cfg.HAPPort != 51826 {
-		t.Errorf("default HAPPort = %d, want %d", cfg.HAPPort, 51826)
-	}
-	if cfg.WebPort != 8081 {
-		t.Errorf("default WebPort = %d, want %d", cfg.WebPort, 8081)
-	}
-	if cfg.MQTTPort != 1883 {
-		t.Errorf("default MQTTPort = %d, want %d", cfg.MQTTPort, 1883)
-	}
 }
 
 func TestConfigFromEnv(t *testing.T) {
@@ -69,6 +54,7 @@ func TestConfigFromEnv(t *testing.T) {
 	// Set custom values
 	_ = os.Setenv("Z2M_HOMEKIT_HAP_PIN", "12345678")
 	_ = os.Setenv("Z2M_HOMEKIT_HAP_ADDR", "127.0.0.1:51827")
+	_ = os.Setenv("Z2M_HOMEKIT_WEB_ADDR", ":9999")
 	_ = os.Setenv("Z2M_HOMEKIT_LOG_LEVEL", "debug")
 	_ = os.Setenv("Z2M_HOMEKIT_LOG_FORMAT", "console")
 	defer clearEnvVars()
@@ -83,6 +69,9 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 	if cfg.HAPAddr != "127.0.0.1:51827" {
 		t.Errorf("HAPAddr = %q, want %q", cfg.HAPAddr, "127.0.0.1:51827")
+	}
+	if got := cfg.WebAddrPort().String(); got != "[::]:9999" {
+		t.Errorf("WebAddrPort() = %s, want [::]:9999", got)
 	}
 	if cfg.LogLevel != "debug" {
 		t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, "debug")
@@ -119,6 +108,22 @@ func TestConfigValidation(t *testing.T) {
 			setup: func() {
 				clearEnvVars()
 				_ = os.Setenv("Z2M_HOMEKIT_LOG_LEVEL", "invalid")
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid HAP port",
+			setup: func() {
+				clearEnvVars()
+				_ = os.Setenv("Z2M_HOMEKIT_HAP_ADDR", "0.0.0.0:70000")
+			},
+			wantErr: true,
+		},
+		{
+			name: "web addr without port",
+			setup: func() {
+				clearEnvVars()
+				_ = os.Setenv("Z2M_HOMEKIT_WEB_ADDR", "0.0.0.0")
 			},
 			wantErr: true,
 		},

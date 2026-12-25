@@ -15,3 +15,6 @@ jobs:
       contents: read
       actions: read
       id-token: write
+    with:
+      # It runs on Linux only, and Macs are scarce.
+      systems: x86_64-linux aarch64-linux

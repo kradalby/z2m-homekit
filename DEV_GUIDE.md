@@ -137,7 +137,7 @@ This guide captures common practices across all projects—services like `tasmot
 - Aim for >90% coverage on core packages; use `nix run .#coverage` to report.
 - `golangci-lint run` (inside `nix develop`) enforces formatting, vetting, and custom linters.
 - `nix flake check` validates packages, overlays, modules, and VM tests.
-- CI (GitHub Actions) runs the same commands on macOS + Linux.
+- CI (GitHub Actions) runs the same commands on Linux.
 
 ---
 

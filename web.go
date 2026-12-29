@@ -47,8 +47,8 @@ type DeviceController interface {
 	SetBrightness(ctx context.Context, deviceID string, brightness int) error
 }
 
-// stopTimeout bounds Close, so that a wedged server cannot hold the stop. It
-// leaves room for kra's drain and for the tailnet node to close.
+// stopTimeout bounds the wait for each server, so that a wedged one cannot hold
+// the stop. It leaves room for kra's drain and for the tailnet node to close.
 const stopTimeout = 10 * time.Second
 
 // WebServer manages the web UI

@@ -326,7 +326,6 @@ func Main() {
 	webServer := NewWebServer(logger, deviceManager, deviceManager, eventBus, kraWeb, cfg.HAPPin, qrCode, hapManager)
 	webServer.LogEvent("Server starting...")
 	webServer.Start(ctx)
-	defer webServer.Close()
 
 	webServer.RegisterRoutes(kraWeb)
 	// Note: /metrics is provided by kraweb internally
@@ -344,7 +343,10 @@ func Main() {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 
+	// Before all else: a request in flight still uses the rest.
 	slog.Info("Stopping web server...")
+	webServer.Close()
+
 	slog.Info("Stopping MQTT broker...")
 	if err := mqttServer.Close(); err != nil {
 		slog.Error("Error stopping MQTT broker", "error", err)

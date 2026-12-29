@@ -47,6 +47,10 @@ type DeviceController interface {
 	SetBrightness(ctx context.Context, deviceID string, brightness int) error
 }
 
+// stopTimeout bounds Close, so that a wedged server cannot hold the stop. It
+// leaves room for kra's drain and for the tailnet node to close.
+const stopTimeout = 10 * time.Second
+
 // WebServer manages the web UI
 type WebServer struct {
 	logger           *slog.Logger
@@ -66,6 +70,9 @@ type WebServer struct {
 	hapManager       *HAPManager
 	static           *assets.Set
 	ctx              context.Context
+
+	// served is closed once the server has drained; nil if none was started.
+	served chan struct{}
 
 	now     func() time.Time
 	refresh time.Duration // how often SSE re-renders cards absent state changes
@@ -132,10 +139,14 @@ func (ws *WebServer) Start(ctx context.Context) {
 	go ws.processConnectionStatuses(ctx)
 	ws.publishConnectionStatus(events.ConnectionStatusConnecting, "")
 
+	if ws.kraweb == nil {
+		return
+	}
+
+	ws.served = make(chan struct{})
 	go func() {
-		if ws.kraweb == nil {
-			return
-		}
+		defer close(ws.served)
+
 		ws.logger.Info("Starting web interface")
 		ws.publishConnectionStatus(events.ConnectionStatusConnected, "")
 		if err := ws.kraweb.ListenAndServe(ctx); err != nil {
@@ -151,7 +162,17 @@ func (ws *WebServer) Start(ctx context.Context) {
 	}()
 }
 
+// Close waits for the requests in flight, then releases what the handlers use.
+// End the context given to Start first: that is what stops the server.
 func (ws *WebServer) Close() {
+	if ws.served != nil {
+		select {
+		case <-ws.served:
+		case <-time.After(stopTimeout):
+			ws.logger.Warn("Web server did not stop in time", slog.Duration("timeout", stopTimeout))
+		}
+	}
+
 	ws.statusSubscriber.Close()
 }
 
